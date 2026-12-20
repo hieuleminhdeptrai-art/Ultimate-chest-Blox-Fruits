@@ -34,6 +34,7 @@ local PICK_GOLD = true
 local PICK_DIAMOND = true
 local AUTO_SELECT_PIRATES = true
 local AUTO_EXECUTE_ON_HOP = true
+local AUTO_EXECUTE_DELAY = 4
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -2207,7 +2208,7 @@ local function installSettingsPanel()
     if not LOAD_UI then return end
     local sf = Instance.new("Frame")
     sf.Name = "ChestSettingsPanel"
-    sf.Size = UDim2.fromOffset(230, 308)
+    sf.Size = UDim2.fromOffset(230, 338)
     sf.AnchorPoint = Vector2.new(1, 0)
     sf.Position = UDim2.new(1, -15, 0, 100)
     sf.BackgroundColor3 = Color3.fromRGB(25, 28, 34)
@@ -2319,10 +2320,11 @@ local function installSettingsPanel()
     makeToggle(158, "Diamond Chest", function() return PICK_DIAMOND end, function(v) PICK_DIAMOND = v end)
     makeToggle(188, "Auto Pirates Team", function() return AUTO_SELECT_PIRATES end, function(v) AUTO_SELECT_PIRATES = v end)
     makeToggle(218, "Auto Execute on Hop", function() return AUTO_EXECUTE_ON_HOP end, function(v) AUTO_EXECUTE_ON_HOP = v end)
+    makeStepper(248, "Exec Delay", function() return AUTO_EXECUTE_DELAY end, function(v) AUTO_EXECUTE_DELAY = v end, 1, 0, 20)
 
     local hopNow = Instance.new("TextButton")
     hopNow.Size = UDim2.new(1, -24, 0, 28)
-    hopNow.Position = UDim2.fromOffset(12, 258)
+    hopNow.Position = UDim2.fromOffset(12, 288)
     hopNow.Text = "Hop Server Now"
     hopNow.Font = Enum.Font.GothamBold
     hopNow.TextSize = 11
@@ -2361,19 +2363,48 @@ local function selectPiratesTeam()
     end
 end
 
--- Queue script to auto-execute after server hop (if executor supports queue_on_teleport)
+-- Queue script to auto-execute after server hop with a short delay so teleport finishes cleanly
 local function queueSelfOnHop()
     if not AUTO_EXECUTE_ON_HOP then return end
     local q = (syn and syn.queue_on_teleport)
         or queue_on_teleport
         or (fluxus and fluxus.queue_on_teleport)
     if not q then return end
+    local delaySec = math.max(0, tonumber(AUTO_EXECUTE_DELAY) or 4)
     local envSource = globalEnvironment.ChestFarmerSource
+    local envUrl = globalEnvironment.ChestFarmerURL
+    local payload = nil
     if type(envSource) == "string" and #envSource > 0 then
-        pcall(function() q(envSource) end)
-    elseif type(globalEnvironment.ChestFarmerURL) == "string" and #globalEnvironment.ChestFarmerURL > 0 then
-        local url = globalEnvironment.ChestFarmerURL
-        pcall(function() q('loadstring(game:HttpGet("' .. url .. '"))()') end)
+        payload = string.format([[
+            task.spawn(function()
+                task.wait(%d)
+                if not game:IsLoaded() then game.Loaded:Wait() end
+                local g = getgenv and getgenv() or _G
+                if g.__ChestFarmerQueuedRun then return end
+                g.__ChestFarmerQueuedRun = true
+                local fn = loadstring(%q)
+                if fn then fn() end
+            end)
+        ]], delaySec, envSource)
+    elseif type(envUrl) == "string" and #envUrl > 0 then
+        payload = string.format([[
+            task.spawn(function()
+                task.wait(%d)
+                if not game:IsLoaded() then game.Loaded:Wait() end
+                local g = getgenv and getgenv() or _G
+                if g.__ChestFarmerQueuedRun then return end
+                g.__ChestFarmerQueuedRun = true
+                g.ChestFarmerURL = %q
+                local ok, src = pcall(function() return game:HttpGet(g.ChestFarmerURL) end)
+                if ok and type(src) == "string" and #src > 0 then
+                    local fn = loadstring(src)
+                    if fn then fn() end
+                end
+            end)
+        ]], delaySec, envUrl)
+    end
+    if payload then
+        pcall(function() q(payload) end)
     end
 end
 
@@ -2423,6 +2454,7 @@ local farmFrame = 0
 table.insert(connections, RunService.Heartbeat:Connect(function() farmFrame += 1 end))
 task.spawn(function()
     local ok, err = xpcall(function()
+        globalEnvironment.__ChestFarmerQueuedRun = nil
         display("Selecting Pirates team…")
         selectPiratesTeam()
         local teamDeadline = os.clock() + 8
