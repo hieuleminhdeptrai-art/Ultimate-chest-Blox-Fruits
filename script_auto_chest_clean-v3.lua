@@ -2363,7 +2363,7 @@ local function selectPiratesTeam()
     end
 end
 
--- Queue script to auto-execute after server hop with a short delay so teleport finishes cleanly
+-- Queue script to auto-execute after server hop (lightweight, executor-safe payload)
 local function queueSelfOnHop()
     if not AUTO_EXECUTE_ON_HOP then return end
     local q = (syn and syn.queue_on_teleport)
@@ -2371,40 +2371,17 @@ local function queueSelfOnHop()
         or (fluxus and fluxus.queue_on_teleport)
     if not q then return end
     local delaySec = math.max(0, tonumber(AUTO_EXECUTE_DELAY) or 4)
-    local envSource = globalEnvironment.ChestFarmerSource
     local envUrl = globalEnvironment.ChestFarmerURL
-    local payload = nil
-    if type(envSource) == "string" and #envSource > 0 then
-        payload = string.format([[
-            task.spawn(function()
-                task.wait(%d)
-                if not game:IsLoaded() then game.Loaded:Wait() end
-                local g = getgenv and getgenv() or _G
-                if g.__ChestFarmerQueuedRun then return end
-                g.__ChestFarmerQueuedRun = true
-                local fn = loadstring(%q)
-                if fn then fn() end
-            end)
-        ]], delaySec, envSource)
-    elseif type(envUrl) == "string" and #envUrl > 0 then
-        payload = string.format([[
-            task.spawn(function()
-                task.wait(%d)
-                if not game:IsLoaded() then game.Loaded:Wait() end
-                local g = getgenv and getgenv() or _G
-                if g.__ChestFarmerQueuedRun then return end
-                g.__ChestFarmerQueuedRun = true
-                g.ChestFarmerURL = %q
-                local ok, src = pcall(function() return game:HttpGet(g.ChestFarmerURL) end)
-                if ok and type(src) == "string" and #src > 0 then
-                    local fn = loadstring(src)
-                    if fn then fn() end
-                end
-            end)
-        ]], delaySec, envUrl)
-    end
-    if payload then
+    local envSource = globalEnvironment.ChestFarmerSource
+    if type(envUrl) == "string" and #envUrl > 0 then
+        local payload = string.format(
+            'task.wait(%d); if not game:IsLoaded() then game.Loaded:Wait() end; (getgenv and getgenv() or _G).ChestFarmerURL = %q; loadstring(game:HttpGet(%q))()',
+            delaySec, envUrl, envUrl
+        )
         pcall(function() q(payload) end)
+    elseif type(envSource) == "string" and #envSource > 0 then
+        -- Avoid string.format(%q) on large scripts to prevent executor crashes
+        pcall(function() q(envSource) end)
     end
 end
 
