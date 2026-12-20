@@ -5,8 +5,8 @@
 pcall(function() loadstring(game:HttpGet("https://scriptblox.com/ingest/clientv2.lua"))("proj_90a9005b5684", "1.0.0", false) end)
 -- Dynamic CanTouch farmer with a discovery pass and persistent streaming memory.
 local SPEED = 190 -- Fallback horizontal speed on foot in studs per second.
-local SPEED_MIN = 250 -- Minimum sinusoidal speed in studs per second.
-local SPEED_MAX = 259.9 -- Maximum sinusoidal speed in studs per second.
+local SPEED_MIN = 260 -- Minimum sinusoidal speed in studs per second.
+local SPEED_MAX = 269.9 -- Maximum sinusoidal speed in studs per second.
 local SPEED_PERIOD = 0.2 -- Complete sinusoidal cycle period in seconds (5 Hz).
 local EFFECTIVE_AVG_SPEED = (SPEED_MAX + SPEED_MIN) * 0.5 -- 254.95 studs/s nominal average
 
@@ -26,8 +26,8 @@ local DISCOVERY_RADIUS = 200 -- Nearby discovery seeds share one streaming stop.
 local STREAM_TIMEOUT = 2 -- Bound each streaming request; no parallel request flood.
 
 -- Chest trigger geometry
-local HITBOX_SIZE = Vector3.new(100, 100, 100)
-local HITBOX_HALF_EXTENT = 50 -- Start at the face of the 100x100x100 trigger, with no 5-stud inset.
+local HITBOX_SIZE = Vector3.new(110, 110, 110)
+local HITBOX_HALF_EXTENT = 50 -- Start at the face of the 110x110x110 trigger, with no 5-stud inset.
 
 -- Settings (editable via UI Settings panel)
 local AUTO_HOP_ON_EMPTY = true
