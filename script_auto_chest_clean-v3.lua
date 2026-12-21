@@ -8,7 +8,7 @@ local SPEED = 190 -- Fallback horizontal speed on foot in studs per second.
 local SPEED_MIN = 260 -- Minimum sinusoidal speed in studs per second.
 local SPEED_MAX = 269.9 -- Maximum sinusoidal speed in studs per second.
 local SPEED_PERIOD = 0.2 -- Complete sinusoidal cycle period in seconds (5 Hz).
-local EFFECTIVE_AVG_SPEED = (SPEED_MAX + SPEED_MIN) * 0.5 -- 254.95 studs/s nominal average
+local EFFECTIVE_AVG_SPEED = (SPEED_MAX + SPEED_MIN) * 0.5 -- 264.95 studs/s nominal average
 
 local BOAT_PURCHASE_RANGE = 450
 local BOAT_APPROACH_RANGE = 420 -- Margin for dealer position offsets.
@@ -27,17 +27,17 @@ local STREAM_TIMEOUT = 2 -- Bound each streaming request; no parallel request fl
 
 -- Chest trigger geometry
 local HITBOX_SIZE = Vector3.new(110, 110, 110)
-local HITBOX_HALF_EXTENT = 50 -- Start at the face of the 110x110x110 trigger, with no 5-stud inset.
+local HITBOX_HALF_EXTENT = HITBOX_SIZE.X * 0.5 -- 55: synced with 110x110x110 trigger, with no 5-stud inset.
 
 -- Settings (editable via UI Settings panel)
 local AUTO_HOP_ON_EMPTY = true
-local HOP_EMPTY_SECONDS = 15
+local HOP_EMPTY_SECONDS = 0 -- 0 = hop immediately when no chest is available
 local PICK_SILVER = true
 local PICK_GOLD = true
 local PICK_DIAMOND = true
 local AUTO_SELECT_PIRATES = true
 local AUTO_EXECUTE_ON_HOP = true
-local AUTO_EXECUTE_DELAY = 10
+local AUTO_EXECUTE_DELAY = 4
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -49,9 +49,9 @@ while not player do
 end
 print("[Chest Farmer] Script started")
 
--- Sinusoidal 3D Speed Generator (250 - 259.9 studs/s) Synchronized with Server Clock
+-- Sinusoidal 3D Speed Generator (260 - 269.9 studs/s) Synchronized with Server Clock
 local function getSinusoidalSpeed(serverTime)
-    local mid = (SPEED_MAX + SPEED_MIN) * 0.5 -- 254.95
+    local mid = (SPEED_MAX + SPEED_MIN) * 0.5 -- 264.95
     local amp = (SPEED_MAX - SPEED_MIN) * 0.5 -- 4.95
     local omega = (2 * math.pi) / SPEED_PERIOD
     local serverTimeCycle = serverTime % SPEED_PERIOD
@@ -341,25 +341,51 @@ if LOAD_UI then
 end
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.fromOffset(300, 224)
+panel.Size = UDim2.fromOffset(360, 240)
 panel.Position = UDim2.fromOffset(15, 100)
-panel.BackgroundColor3 = Color3.fromRGB(25, 28, 34)
+panel.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
 panel.BorderSizePixel = 0
 panel.Parent = gui
 
 local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 10)
+corner.CornerRadius = UDim.new(0, 12)
 corner.Parent = panel
+
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = Color3.fromRGB(50, 60, 78)
+panelStroke.Thickness = 1
+panelStroke.Parent = panel
 
 local panelScale = Instance.new("UIScale")
 panelScale.Parent = panel
 
-local function label(text, x, y, width, height, size, color)
+local headerBar = Instance.new("Frame")
+headerBar.Size = UDim2.new(1, 0, 0, 42)
+headerBar.BackgroundColor3 = Color3.fromRGB(24, 30, 42)
+headerBar.BorderSizePixel = 0
+headerBar.Parent = panel
+Instance.new("UICorner", headerBar).CornerRadius = UDim.new(0, 12)
+
+local headerCover = Instance.new("Frame")
+headerCover.Size = UDim2.new(1, 0, 0, 12)
+headerCover.Position = UDim2.new(0, 0, 1, -12)
+headerCover.BackgroundColor3 = Color3.fromRGB(24, 30, 42)
+headerCover.BorderSizePixel = 0
+headerCover.Parent = headerBar
+
+local headerLine = Instance.new("Frame")
+headerLine.Size = UDim2.new(1, 0, 0, 1)
+headerLine.Position = UDim2.new(0, 0, 1, -1)
+headerLine.BackgroundColor3 = Color3.fromRGB(45, 55, 72)
+headerLine.BorderSizePixel = 0
+headerLine.Parent = headerBar
+
+local function label(text, x, y, width, height, size, color, font)
     local item = Instance.new("TextLabel")
     item.BackgroundTransparency = 1
     item.Position = UDim2.fromOffset(x, y)
     item.Size = UDim2.fromOffset(width, height)
-    item.Font = Enum.Font.Gotham
+    item.Font = font or Enum.Font.Gotham
     item.TextSize = size
     item.TextColor3 = color
     item.TextXAlignment = Enum.TextXAlignment.Left
@@ -369,68 +395,84 @@ local function label(text, x, y, width, height, size, color)
     return item
 end
 
-local light = Color3.fromRGB(240, 242, 245)
-local muted = Color3.fromRGB(160, 167, 178)
-local titleLabel = label("Chest Farm · Initializing", 14, 10, 150, 26, 16, light)
-label("Money gained", 14, 46, 130, 18, 11, muted)
-label("Money / min", 157, 46, 130, 18, 11, muted)
-local gainedLabel = label("—", 14, 65, 130, 24, 18, Color3.fromRGB(125, 225, 163))
-local rateLabel = label("—", 157, 65, 130, 24, 18, light)
+local function statCard(x, y, width, height)
+    local card = Instance.new("Frame")
+    card.Position = UDim2.fromOffset(x, y)
+    card.Size = UDim2.fromOffset(width, height)
+    card.BackgroundColor3 = Color3.fromRGB(25, 31, 43)
+    card.BorderSizePixel = 0
+    card.Parent = panel
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+    local s = Instance.new("UIStroke", card)
+    s.Color = Color3.fromRGB(42, 51, 68)
+    s.Thickness = 1
+    return card
+end
 
-label("Live velocity", 14, 95, 130, 18, 11, muted)
-label("Avg leg speed", 157, 95, 130, 18, 11, muted)
-local speedLabel = label("0.0 studs/s", 14, 114, 130, 22, 14, Color3.fromRGB(80, 200, 255))
-local avgSpeedLabel = label("—", 157, 114, 130, 22, 14, Color3.fromRGB(125, 225, 163))
+local light = Color3.fromRGB(240, 244, 250)
+local muted = Color3.fromRGB(148, 159, 178)
+local titleLabel = label("Chest Farm · Initializing", 14, 9, 166, 24, 14, light, Enum.Font.GothamBold)
+titleLabel.ZIndex = 2
 
-local nextPassLabel = label("Watching for active chests…", 14, 142, 272, 17, 11, light)
-local availabilityLabel = label("Finding chests…", 14, 160, 272, 17, 11, muted)
-local plannerLabel = label("Live planner starting…", 14, 178, 272, 17, 10, muted)
-local statusLabel = label("Starting…", 14, 198, 272, 17, 11, muted)
+statCard(14, 52, 161, 48)
+statCard(185, 52, 161, 48)
+label("Money gained", 22, 57, 145, 14, 10, muted)
+label("Money / min", 193, 57, 145, 14, 10, muted)
+local gainedLabel = label("—", 22, 72, 145, 22, 17, Color3.fromRGB(115, 232, 165), Enum.Font.GothamBold)
+local rateLabel = label("—", 193, 72, 145, 22, 17, light, Enum.Font.GothamBold)
+
+statCard(14, 108, 161, 44)
+statCard(185, 108, 161, 44)
+label("Live velocity", 22, 113, 145, 14, 10, muted)
+label("Avg leg speed", 193, 113, 145, 14, 10, muted)
+local speedLabel = label("0.0 studs/s", 22, 128, 145, 20, 14, Color3.fromRGB(86, 204, 255), Enum.Font.GothamBold)
+local avgSpeedLabel = label("—", 193, 128, 145, 20, 14, Color3.fromRGB(115, 232, 165), Enum.Font.GothamBold)
+
+local nextPassLabel = label("Watching for active chests…", 14, 162, 332, 16, 11, light, Enum.Font.GothamMedium)
+local availabilityLabel = label("Finding chests…", 14, 180, 332, 16, 11, muted)
+local plannerLabel = label("Live planner starting…", 14, 198, 332, 15, 10, muted)
+local statusLabel = label("Starting…", 14, 215, 332, 16, 11, Color3.fromRGB(130, 185, 255), Enum.Font.GothamMedium)
 local updateSmallDetails
 local serverHopNow
 
 local stopButton = Instance.new("TextButton")
-stopButton.Size = UDim2.fromOffset(54, 26)
-stopButton.Position = UDim2.fromOffset(234, 10)
+stopButton.Size = UDim2.fromOffset(50, 26)
+stopButton.Position = UDim2.fromOffset(298, 8)
 stopButton.Text = "Stop"
-stopButton.Font = Enum.Font.Gotham
-stopButton.TextSize = 12
-stopButton.TextColor3 = light
-stopButton.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
+stopButton.Font = Enum.Font.GothamMedium
+stopButton.TextSize = 11
+stopButton.TextColor3 = Color3.fromRGB(255, 225, 225)
+stopButton.BackgroundColor3 = Color3.fromRGB(135, 52, 62)
 stopButton.BorderSizePixel = 0
+stopButton.ZIndex = 3
 stopButton.Parent = panel
-
-local buttonCorner = Instance.new("UICorner")
-buttonCorner.CornerRadius = UDim.new(0, 6)
-buttonCorner.Parent = stopButton
+Instance.new("UICorner", stopButton).CornerRadius = UDim.new(0, 6)
 
 local settingsButton = Instance.new("TextButton")
-settingsButton.Size = UDim2.fromOffset(62, 26)
-settingsButton.Position = UDim2.fromOffset(168, 10)
+settingsButton.Size = UDim2.fromOffset(58, 26)
+settingsButton.Position = UDim2.fromOffset(234, 8)
 settingsButton.Text = "Setting"
-settingsButton.Font = Enum.Font.Gotham
-settingsButton.TextSize = 12
+settingsButton.Font = Enum.Font.GothamMedium
+settingsButton.TextSize = 11
 settingsButton.TextColor3 = light
-settingsButton.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
+settingsButton.BackgroundColor3 = Color3.fromRGB(42, 52, 68)
 settingsButton.BorderSizePixel = 0
+settingsButton.ZIndex = 3
 settingsButton.Parent = panel
-local settingsButtonCorner = Instance.new("UICorner")
-settingsButtonCorner.CornerRadius = UDim.new(0, 6)
-settingsButtonCorner.Parent = settingsButton
+Instance.new("UICorner", settingsButton).CornerRadius = UDim.new(0, 6)
 
 local mapButton = Instance.new("TextButton")
-mapButton.Size = UDim2.fromOffset(46, 26)
-mapButton.Position = UDim2.fromOffset(118, 10)
+mapButton.Size = UDim2.fromOffset(44, 26)
+mapButton.Position = UDim2.fromOffset(184, 8)
 mapButton.Text = "Map"
-mapButton.Font = Enum.Font.Gotham
-mapButton.TextSize = 12
+mapButton.Font = Enum.Font.GothamMedium
+mapButton.TextSize = 11
 mapButton.TextColor3 = light
-mapButton.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
+mapButton.BackgroundColor3 = Color3.fromRGB(42, 52, 68)
 mapButton.BorderSizePixel = 0
+mapButton.ZIndex = 3
 mapButton.Parent = panel
-local mapButtonCorner = Instance.new("UICorner")
-mapButtonCorner.CornerRadius = UDim.new(0, 6)
-mapButtonCorner.Parent = mapButton
+Instance.new("UICorner", mapButton).CornerRadius = UDim.new(0, 6)
 
 local stopped = false
 local connections = {}
@@ -459,22 +501,15 @@ local function layoutStats()
     uiLastViewport, uiLastTouch = viewport, touch
     local topLeft, bottomRight = game:GetService("GuiService"):GetGuiInset()
     local usable = viewport - topLeft - bottomRight
-    panelScale.Scale = math.min(1, math.max(0.5, (usable.X - 16) / 300))
-    panel.Size = UDim2.fromOffset(300, touch and 240 or 224)
-    positionStats(uiPanelPosition or Vector2.new(touch and 8 or 15, touch and 8 or math.min(100, math.max(8, usable.Y - 232))))
-    stopButton.Size = UDim2.fromOffset(54, touch and 42 or 26)
-    settingsButton.Size = UDim2.fromOffset(62, touch and 42 or 26)
-    mapButton.Size = UDim2.fromOffset(46, touch and 42 or 26)
-    stopButton.Position = UDim2.fromOffset(234, touch and 4 or 10)
-    settingsButton.Position = UDim2.fromOffset(168, touch and 4 or 10)
-    mapButton.Position = UDim2.fromOffset(118, touch and 4 or 10)
-    for _, child in ipairs(panel:GetChildren()) do
-        if child:IsA("TextLabel") then
-            local originalY = child:GetAttribute("LayoutY")
-            if not originalY then originalY = child.Position.Y.Offset; child:SetAttribute("LayoutY", originalY) end
-            child.Position = UDim2.fromOffset(child.Position.X.Offset, originalY + (touch and originalY >= 46 and 16 or 0))
-        end
-    end
+    panelScale.Scale = math.min(1, math.max(0.5, (usable.X - 16) / 360))
+    panel.Size = UDim2.fromOffset(360, touch and 248 or 240)
+    positionStats(uiPanelPosition or Vector2.new(touch and 8 or 15, touch and 8 or math.min(100, math.max(8, usable.Y - 252))))
+    stopButton.Size = UDim2.fromOffset(50, touch and 32 or 26)
+    settingsButton.Size = UDim2.fromOffset(58, touch and 32 or 26)
+    mapButton.Size = UDim2.fromOffset(44, touch and 32 or 26)
+    stopButton.Position = UDim2.fromOffset(298, touch and 5 or 8)
+    settingsButton.Position = UDim2.fromOffset(234, touch and 5 or 8)
+    mapButton.Position = UDim2.fromOffset(184, touch and 5 or 8)
 end
 layoutStats()
 
@@ -482,7 +517,7 @@ layoutStats()
 local dragHandle = Instance.new("Frame")
 dragHandle.Name = "DragHandle"
 dragHandle.BackgroundTransparency = 1
-dragHandle.Size = UDim2.fromOffset(158, 44)
+dragHandle.Size = UDim2.fromOffset(176, 42)
 dragHandle.Active = true
 dragHandle.ZIndex = 5
 dragHandle.Parent = panel
@@ -2317,7 +2352,7 @@ local function installSettingsPanel()
     end
 
     makeToggle(38, "Auto Hop (No Chest)", function() return AUTO_HOP_ON_EMPTY end, function(v) AUTO_HOP_ON_EMPTY = v end)
-    makeStepper(68, "Hop Delay", function() return HOP_EMPTY_SECONDS end, function(v) HOP_EMPTY_SECONDS = v end, 5, 5, 120)
+    makeStepper(68, "Hop Delay", function() return HOP_EMPTY_SECONDS end, function(v) HOP_EMPTY_SECONDS = v end, 5, 0, 120)
     makeToggle(98, "Silver Chest", function() return PICK_SILVER end, function(v) PICK_SILVER = v end)
     makeToggle(128, "Gold Chest", function() return PICK_GOLD end, function(v) PICK_GOLD = v end)
     makeToggle(158, "Diamond Chest", function() return PICK_DIAMOND end, function(v) PICK_DIAMOND = v end)
@@ -2488,8 +2523,9 @@ task.spawn(function()
                 local nowEmpty = workspace:GetServerTimeNow()
                 if not emptySince then emptySince = nowEmpty end
                 local elapsedEmpty = nowEmpty - emptySince
-                if AUTO_HOP_ON_EMPTY and elapsedEmpty >= HOP_EMPTY_SECONDS then
+                if AUTO_HOP_ON_EMPTY and (HOP_EMPTY_SECONDS <= 0 or elapsedEmpty >= HOP_EMPTY_SECONDS) then
                     emptySince = nil
+                    display("No chest · Hopping immediately…")
                     serverHopNow()
                     continue
                 end
