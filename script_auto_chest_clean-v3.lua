@@ -1761,7 +1761,7 @@ local function installChestMap()
     legend.Text = '<font color="#63E1A0">●</font> Live   <font color="#7DBEFF">●</font> Expected   <font color="#FFCC6F">●</font> Cooling'
     local legend2 = footer('', -102, 18, 11)
     legend2.RichText = true
-    legend2.Text = '<font color="#717D8F">●</font> Empty   <font color="#FF7184">●</font> Target   <font color="#BA93F7">â—†</font> Dealer   <font color="#FFFFFF">▲</font> You'
+    legend2.Text = '<font color="#717D8F">●</font> Empty   <font color="#FF7184">●</font> Target   <font color="#BA93F7">◆</font> Dealer   <font color="#FFFFFF">▲</font> You'
     local help = footer("Drag to pan · Tap a group to zoom · S / G / D = grade", -81, 18, 10)
     local details = footer("Tap a chest for its value, distance and respawn time.", -60, 50, 12)
     details.TextWrapped, details.TextTruncate = true, Enum.TextTruncate.None
@@ -2088,7 +2088,7 @@ local function installChestMap()
                     dealerCount += 1
                     local item = dealerPool[dealerCount]
                     if not item then
-                        item = text(canvas, "â—†", 19, colors.dealer)
+                        item = text(canvas, "◆", 19, colors.dealer)
                         item.AnchorPoint, item.Size, item.ZIndex = Vector2.new(0.5, 0.5), UDim2.fromOffset(20, 20), 3
                         item.TextXAlignment = Enum.TextXAlignment.Center
                         dealerPool[dealerCount] = item
@@ -2127,7 +2127,7 @@ local function installChestMap()
                     or state == "remembered" and "Expected ready · unloaded"
                     or state == "unknown" and "Unverified / streamed out"
                     or state == "ready" and "Ready to collect" or "Empty"
-                details.Text = string.format("%s · %s · %.0f studs\n%s · %sâ€“%s · %d confirmed pickups",
+                details.Text = string.format("%s · %s · %.0f studs\n%s · %s–%s · %d confirmed pickups",
                     gradeOf(selected), selected.name, distance,
                     stateText, formatMoney(reward[1]), formatMoney(reward[2]), selected.successes or 0)
             end
@@ -2457,15 +2457,45 @@ local function queueSelfOnHop()
     local delaySec = math.max(0, tonumber(AUTO_EXECUTE_DELAY) or 10)
     local envUrl = globalEnvironment.ChestFarmerURL
     local envSource = globalEnvironment.ChestFarmerSource
+    local runnerPrefix = [=[
+local env = getgenv and getgenv() or _G
+if env.__ChestFarmerHopRunnerArmed then return end
+env.__ChestFarmerHopRunnerArmed = true
+local Players = game:GetService("Players")
+local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local function isInGame()
+    if not game:IsLoaded() then return false end
+    if workspace.CurrentCamera == nil then return false end
+    if not lp.Character or not lp.Character:FindFirstChild("HumanoidRootPart") then return false end
+    local hum = lp.Character:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+    if not lp:FindFirstChild("Data") then return false end
+    return true
+end
+task.spawn(function()
+    local deadline = os.clock() + 90
+    while not isInGame() and os.clock() < deadline do
+        task.wait(0.5)
+    end
+    if %d > 0 then task.wait(%d) end
+    env.__ChestFarmerHopRunnerArmed = nil
+]=]
+    local runnerSuffix = [=[
+end)
+]=]
+    local payload = nil
     if type(envUrl) == "string" and #envUrl > 0 then
-        local payload = string.format(
-            'task.wait(%d); if not game:IsLoaded() then game.Loaded:Wait() end; (getgenv and getgenv() or _G).ChestFarmerURL = %q; loadstring(game:HttpGet(%q))()',
-            delaySec, envUrl, envUrl
-        )
-        pcall(function() q(payload) end)
+        local body = table.concat({
+            string.format("env.ChestFarmerURL = %q", envUrl),
+            string.format("loadstring(game:HttpGet(%q))()", envUrl),
+        }, "\n") .. "\n"
+        payload = string.format(runnerPrefix, delaySec, delaySec) .. "\n" .. body .. runnerSuffix
     elseif type(envSource) == "string" and #envSource > 0 then
-        -- Avoid string.format(%q) on large scripts to prevent executor crashes
-        pcall(function() q(envSource) end)
+        local body = "loadstring(env.ChestFarmerSource)()\n"
+        payload = string.format(runnerPrefix, delaySec, delaySec) .. "\n" .. body .. runnerSuffix
+    end
+    if payload then
+        pcall(function() q(payload) end)
     end
 end
 
