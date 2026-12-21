@@ -17,7 +17,18 @@ local MAX_TRAVEL_SECONDS = 180
 local LOAD_UI = true
 local SHOW_ROUTE_TRACERS = true
 local SHOW_HITBOX_VISUALIZER = true -- Gold outlines for chest targets, including the discovery pass.
-local REWARD_SEA = 1 -- Set to 1, 2, or 3 for your current Sea.
+local REWARD_SEA = 1 -- Auto-detected from game.PlaceId below (fallback: 1).
+do
+    local SEA_PLACE_IDS = {
+        [2753915549] = 1, -- Sea 1
+        [4442272183] = 2, -- Sea 2
+        [7449423635] = 3, -- Sea 3
+    }
+    local detectedSea = SEA_PLACE_IDS[game.PlaceId]
+    if detectedSea then
+        REWARD_SEA = detectedSea
+    end
+end
 local ESTIMATED_PICKUP_SECONDS = 0.03
 local LOOKAHEAD_STOPS = 4
 local MAP_OUTLIER_DISTANCE = 10000 -- Ignore very distant spawns when fitting the chest map.
@@ -673,6 +684,9 @@ end))
 local function stop()
     if stopped then return end
     stopped = true
+    pcall(function()
+        if pauseFlight then pauseFlight() end
+    end)
     display("Stopping farm…")
 end
 globalEnvironment.ChestFarmerBoatStop = stop
@@ -2299,6 +2313,25 @@ local function installSettingsPanel()
     Instance.new("UICorner", sf).CornerRadius = UDim.new(0, 10)
     local stroke = Instance.new("UIStroke", sf)
     stroke.Color = Color3.fromRGB(57, 69, 87)
+    local sfScale = Instance.new("UIScale", sf)
+    local sfInput = game:GetService("UserInputService")
+    local sfGuiService = game:GetService("GuiService")
+    local function layoutSettings()
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        local topLeft, bottomRight = sfGuiService:GetGuiInset()
+        local usable = camera.ViewportSize - topLeft - bottomRight
+        local scale = math.min(1, math.max(0.65, math.min((usable.X - 24) / 230, (usable.Y - 24) / 368)))
+        sfScale.Scale = scale
+        if sfInput.TouchEnabled then
+            sf.AnchorPoint = Vector2.new(0.5, 0.5)
+            sf.Position = UDim2.new(0.5, 0, 0.5, 0)
+        else
+            sf.AnchorPoint = Vector2.new(1, 0)
+            sf.Position = UDim2.new(1, -15, 0, math.clamp(100, 8, math.max(8, usable.Y - 368 * scale - 8)))
+        end
+    end
+    layoutSettings()
 
     local sTitle = Instance.new("TextLabel")
     sTitle.BackgroundTransparency = 1
@@ -2424,6 +2457,16 @@ local function installSettingsPanel()
 
     local function toggle()
         sf.Visible = not sf.Visible
+        if sf.Visible then
+            layoutSettings()
+            local mapFrame = gui:FindFirstChild("ChestMap")
+            if mapFrame and sfInput.TouchEnabled then
+                mapFrame.Visible = false
+            end
+        end
+        if sfInput.TouchEnabled then
+            panel.Visible = not sf.Visible
+        end
         settingsButton.BackgroundColor3 = sf.Visible and Color3.fromRGB(45, 75, 95) or Color3.fromRGB(55, 60, 70)
     end
     table.insert(connections, settingsButton.Activated:Connect(toggle))
@@ -2434,6 +2477,27 @@ installSettingsPanel()
 local TeleportService = game:GetService("TeleportService")
 local isHopping = false
 local emptySince = nil
+local visitedJobs = {}
+local VISITED_JOB_TTL = 300 -- seconds before retrying a previously attempted server
+local function isJobVisited(id)
+    local t = visitedJobs[id]
+    if not t then return false end
+    if os.clock() - t > VISITED_JOB_TTL then
+        visitedJobs[id] = nil
+        return false
+    end
+    return true
+end
+local function markJobVisited(id)
+    visitedJobs[id] = os.clock()
+end
+table.insert(connections, TeleportService.TeleportInitFailed:Connect(function(failedPlayer, teleportResult, errorMessage)
+    if failedPlayer ~= player then return end
+    globalEnvironment.__ChestFarmerLastHopToken = nil
+    isHopping = false
+    log(string.format("Hop failed (TeleportInitFailed): %s | %s", tostring(teleportResult), tostring(errorMessage)))
+    if display then display("Hop failed, retrying…") end
+end))
 
 -- Auto select Pirates team on join (Blox Fruits)
 local function selectPiratesTeam()
@@ -2449,53 +2513,61 @@ end
 
 -- Queue script to auto-execute after server hop (lightweight, executor-safe payload)
 local function queueSelfOnHop()
-    if not AUTO_EXECUTE_ON_HOP then return end
+    if not AUTO_EXECUTE_ON_HOP then
+        log("Hop queue skipped: AUTO_EXECUTE_ON_HOP=false")
+        return
+    end
     local q = (syn and syn.queue_on_teleport)
         or queue_on_teleport
         or (fluxus and fluxus.queue_on_teleport)
-    if not q then return end
+        or (queueonteleport)
+    if not q then
+        log("Hop queue skipped: executor has no queue_on_teleport")
+        return
+    end
     local delaySec = math.max(0, tonumber(AUTO_EXECUTE_DELAY) or 10)
     local envUrl = globalEnvironment.ChestFarmerURL
     local envSource = globalEnvironment.ChestFarmerSource
-    local runnerPrefix = [=[
-local env = getgenv and getgenv() or _G
-if env.__ChestFarmerHopRunnerArmed then return end
-env.__ChestFarmerHopRunnerArmed = true
-local Players = game:GetService("Players")
-local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
-local function isInGame()
-    if not game:IsLoaded() then return false end
-    if workspace.CurrentCamera == nil then return false end
-    if not lp.Character or not lp.Character:FindFirstChild("HumanoidRootPart") then return false end
-    local hum = lp.Character:FindFirstChildOfClass("Humanoid")
-    if not hum or hum.Health <= 0 then return false end
-    if not lp:FindFirstChild("Data") then return false end
-    return true
-end
-task.spawn(function()
-    local deadline = os.clock() + 90
-    while not isInGame() and os.clock() < deadline do
-        task.wait(0.5)
-    end
-    if %d > 0 then task.wait(%d) end
-    env.__ChestFarmerHopRunnerArmed = nil
-]=]
-    local runnerSuffix = [=[
-end)
-]=]
-    local payload = nil
+
+    local bodyLines = {}
     if type(envUrl) == "string" and #envUrl > 0 then
-        local body = table.concat({
-            string.format("env.ChestFarmerURL = %q", envUrl),
-            string.format("loadstring(game:HttpGet(%q))()", envUrl),
-        }, "\n") .. "\n"
-        payload = string.format(runnerPrefix, delaySec, delaySec) .. "\n" .. body .. runnerSuffix
+        table.insert(bodyLines, string.format("env.ChestFarmerURL = %q", envUrl))
+        table.insert(bodyLines, string.format("loadstring(game:HttpGet(%q))()", envUrl))
     elseif type(envSource) == "string" and #envSource > 0 then
-        local body = "loadstring(env.ChestFarmerSource)()\n"
-        payload = string.format(runnerPrefix, delaySec, delaySec) .. "\n" .. body .. runnerSuffix
+        table.insert(bodyLines, "loadstring(env.ChestFarmerSource)()")
+    else
+        log("Hop queue skipped: no ChestFarmerURL or ChestFarmerSource set")
+        return
     end
-    if payload then
-        pcall(function() q(payload) end)
+    local bodyCode = table.concat(bodyLines, "\n")
+    local hopToken = tostring(game.JobId) .. ":" .. tostring(os.clock())
+
+    local payload = string.format([=[
+local env = getgenv and getgenv() or _G
+local hopToken = %q
+if env.__ChestFarmerLastHopToken == hopToken then return end
+env.__ChestFarmerLastHopToken = hopToken
+task.spawn(function()
+    if not game:IsLoaded() then
+        pcall(function() game.Loaded:Wait() end)
+    end
+    local Players = game:GetService("Players")
+    local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
+    pcall(function() lp:WaitForChild("PlayerGui", 30) end)
+    pcall(function() lp:WaitForChild("Data", 30) end)
+    local delaySec = %d
+    if delaySec > 0 then
+        task.wait(delaySec)
+    end
+    %s
+end)
+]=], hopToken, delaySec, bodyCode)
+
+    local okQ, errQ = pcall(function() q(payload) end)
+    if not okQ then
+        log("Hop queue failed: " .. tostring(errQ))
+    else
+        log("Hop queue armed (delay=" .. tostring(delaySec) .. "s)")
     end
 end
 
@@ -2506,17 +2578,24 @@ serverHopNow = function()
     display("Searching server…")
     local placeId = game.PlaceId
     local jobId = game.JobId
+    markJobVisited(jobId)
     local cursor = ""
     local targetServer = nil
-    for _ = 1, 5 do
+    for page = 1, 8 do
         local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
             placeId, cursor ~= "" and ("&cursor=" .. cursor) or "")
         local ok, raw = pcall(function() return game:HttpGet(url) end)
-        if not ok or not raw then break end
+        if not ok or not raw then
+            log("Hop scan page " .. tostring(page) .. " HttpGet failed")
+            break
+        end
         local okJson, data = pcall(function() return HttpService:JSONDecode(raw) end)
-        if not okJson or not data or not data.data then break end
+        if not okJson or not data or not data.data then
+            log("Hop scan page " .. tostring(page) .. " JSON decode failed")
+            break
+        end
         for _, srv in ipairs(data.data) do
-            if srv.id ~= jobId and srv.playing < srv.maxPlayers and srv.playing > 0 then
+            if srv.id ~= jobId and not isJobVisited(srv.id) and srv.playing < srv.maxPlayers and srv.playing > 0 then
                 targetServer = srv.id
                 break
             end
@@ -2529,10 +2608,24 @@ serverHopNow = function()
         end
     end
     if targetServer then
+        markJobVisited(targetServer)
         display("Hopping server…")
         queueSelfOnHop()
-        pcall(function() TeleportService:TeleportToPlaceInstance(placeId, targetServer, player) end)
+        local okTp, errTp = pcall(function()
+            TeleportService:TeleportToPlaceInstance(placeId, targetServer, player)
+        end)
+        if not okTp then
+            log("TeleportToPlaceInstance failed: " .. tostring(errTp) .. " — trying TeleportAsync fallback")
+            local okAsync, errAsync = pcall(function()
+                TeleportService:TeleportAsync(placeId, {player})
+            end)
+            if not okAsync then
+                log("TeleportAsync fallback failed: " .. tostring(errAsync))
+                globalEnvironment.__ChestFarmerLastHopToken = nil
+            end
+        end
     else
+        log("Hop: no unvisited server found")
         display("No server found")
         task.wait(3)
     end
