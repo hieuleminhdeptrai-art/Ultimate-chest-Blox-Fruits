@@ -37,7 +37,50 @@ local PICK_GOLD = true
 local PICK_DIAMOND = true
 local AUTO_SELECT_PIRATES = true
 local AUTO_EXECUTE_ON_HOP = true
-local AUTO_EXECUTE_DELAY = 4
+local AUTO_EXECUTE_DELAY = 10
+local AUTO_SAVE_SETTINGS = true
+local SETTINGS_FILE = "ChestFarmerSettings.json"
+
+local HttpService = game:GetService("HttpService")
+local function saveSettings()
+    if not AUTO_SAVE_SETTINGS then return end
+    if type(writefile) ~= "function" then return end
+    local payload = {
+        AUTO_HOP_ON_EMPTY = AUTO_HOP_ON_EMPTY,
+        HOP_EMPTY_SECONDS = HOP_EMPTY_SECONDS,
+        PICK_SILVER = PICK_SILVER,
+        PICK_GOLD = PICK_GOLD,
+        PICK_DIAMOND = PICK_DIAMOND,
+        AUTO_SELECT_PIRATES = AUTO_SELECT_PIRATES,
+        AUTO_EXECUTE_ON_HOP = AUTO_EXECUTE_ON_HOP,
+        AUTO_EXECUTE_DELAY = AUTO_EXECUTE_DELAY,
+        AUTO_SAVE_SETTINGS = AUTO_SAVE_SETTINGS,
+    }
+    pcall(function()
+        writefile(SETTINGS_FILE, HttpService:JSONEncode(payload))
+    end)
+end
+
+local function loadSettings()
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
+    local ok, raw = pcall(function()
+        if isfile(SETTINGS_FILE) then return readfile(SETTINGS_FILE) end
+        return nil
+    end)
+    if not ok or type(raw) ~= "string" or #raw == 0 then return end
+    local okJson, data = pcall(function() return HttpService:JSONDecode(raw) end)
+    if not okJson or type(data) ~= "table" then return end
+    if type(data.AUTO_HOP_ON_EMPTY) == "boolean" then AUTO_HOP_ON_EMPTY = data.AUTO_HOP_ON_EMPTY end
+    if type(data.HOP_EMPTY_SECONDS) == "number" then HOP_EMPTY_SECONDS = math.clamp(data.HOP_EMPTY_SECONDS, 0, 120) end
+    if type(data.PICK_SILVER) == "boolean" then PICK_SILVER = data.PICK_SILVER end
+    if type(data.PICK_GOLD) == "boolean" then PICK_GOLD = data.PICK_GOLD end
+    if type(data.PICK_DIAMOND) == "boolean" then PICK_DIAMOND = data.PICK_DIAMOND end
+    if type(data.AUTO_SELECT_PIRATES) == "boolean" then AUTO_SELECT_PIRATES = data.AUTO_SELECT_PIRATES end
+    if type(data.AUTO_EXECUTE_ON_HOP) == "boolean" then AUTO_EXECUTE_ON_HOP = data.AUTO_EXECUTE_ON_HOP end
+    if type(data.AUTO_EXECUTE_DELAY) == "number" then AUTO_EXECUTE_DELAY = math.clamp(data.AUTO_EXECUTE_DELAY, 0, 20) end
+    if type(data.AUTO_SAVE_SETTINGS) == "boolean" then AUTO_SAVE_SETTINGS = data.AUTO_SAVE_SETTINGS end
+end
+loadSettings()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -2246,7 +2289,7 @@ local function installSettingsPanel()
     if not LOAD_UI then return end
     local sf = Instance.new("Frame")
     sf.Name = "ChestSettingsPanel"
-    sf.Size = UDim2.fromOffset(230, 338)
+    sf.Size = UDim2.fromOffset(230, 368)
     sf.AnchorPoint = Vector2.new(1, 0)
     sf.Position = UDim2.new(1, -15, 0, 100)
     sf.BackgroundColor3 = Color3.fromRGB(25, 28, 34)
@@ -2299,6 +2342,7 @@ local function installSettingsPanel()
         table.insert(connections, btn.Activated:Connect(function()
             setFn(not getFn())
             refresh()
+            saveSettings()
         end))
     end
 
@@ -2344,10 +2388,12 @@ local function installSettingsPanel()
         table.insert(connections, minus.Activated:Connect(function()
             setFn(math.max(minVal, getFn() - step))
             refresh()
+            saveSettings()
         end))
         table.insert(connections, plus.Activated:Connect(function()
             setFn(math.min(maxVal, getFn() + step))
             refresh()
+            saveSettings()
         end))
     end
 
@@ -2359,10 +2405,11 @@ local function installSettingsPanel()
     makeToggle(188, "Auto Pirates Team", function() return AUTO_SELECT_PIRATES end, function(v) AUTO_SELECT_PIRATES = v end)
     makeToggle(218, "Auto Execute on Hop", function() return AUTO_EXECUTE_ON_HOP end, function(v) AUTO_EXECUTE_ON_HOP = v end)
     makeStepper(248, "Exec Delay", function() return AUTO_EXECUTE_DELAY end, function(v) AUTO_EXECUTE_DELAY = v end, 1, 0, 20)
+    makeToggle(278, "Auto Save Settings", function() return AUTO_SAVE_SETTINGS end, function(v) AUTO_SAVE_SETTINGS = v end)
 
     local hopNow = Instance.new("TextButton")
     hopNow.Size = UDim2.new(1, -24, 0, 28)
-    hopNow.Position = UDim2.fromOffset(12, 288)
+    hopNow.Position = UDim2.fromOffset(12, 318)
     hopNow.Text = "Hop Server Now"
     hopNow.Font = Enum.Font.GothamBold
     hopNow.TextSize = 11
@@ -2384,7 +2431,6 @@ local function installSettingsPanel()
 end
 installSettingsPanel()
 
-local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
 local isHopping = false
 local emptySince = nil
@@ -2408,7 +2454,7 @@ local function queueSelfOnHop()
         or queue_on_teleport
         or (fluxus and fluxus.queue_on_teleport)
     if not q then return end
-    local delaySec = math.max(0, tonumber(AUTO_EXECUTE_DELAY) or 4)
+    local delaySec = math.max(0, tonumber(AUTO_EXECUTE_DELAY) or 10)
     local envUrl = globalEnvironment.ChestFarmerURL
     local envSource = globalEnvironment.ChestFarmerSource
     if type(envUrl) == "string" and #envUrl > 0 then
