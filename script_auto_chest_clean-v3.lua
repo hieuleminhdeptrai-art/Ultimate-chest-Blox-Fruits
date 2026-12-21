@@ -37,7 +37,7 @@ local PICK_GOLD = true
 local PICK_DIAMOND = true
 local AUTO_SELECT_PIRATES = true
 local AUTO_EXECUTE_ON_HOP = true
-local AUTO_EXECUTE_DELAY = 4
+local AUTO_EXECUTE_DELAY = 10
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
